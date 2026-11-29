@@ -1,4 +1,5 @@
-
+import { ResponseDraftBridgeProvider } from "@/components/response-draft-bridge";
+import { RequestAssignmentControl } from "@/components/request-assignment-control";
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -7,7 +8,6 @@ import { prisma } from "@/lib/prisma";
 import { OfficerRequestActions } from "@/components/officer-request-actions";
 import { AiAssistant } from "@/components/ai-assistant";
 import { isAssistantConfigured } from "@/lib/ai/assistant";
-
 import styles from "./requests.module.css";
 
 const officerRoles = new Set([
@@ -69,6 +69,9 @@ export default async function OfficerRequestsPage() {
       ? await prisma.rtiRequest.findMany({
           where: {
             departmentId: { in: departmentIds },
+             ...(user.role === "DEALING_OFFICER"
+            ? { assignedOfficerId: session.user.id }
+            : {}),
           },
           orderBy: { submittedAt: "desc" },
           take: 100,
@@ -83,6 +86,20 @@ export default async function OfficerRequestsPage() {
             district: true,
             pinCode: true,
             departmentId: true,
+            assignedOfficerId: true,
+            assignedOfficer: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+                role: true,
+                isActive: true,
+                memberships: {
+                  where: { isActive: true },
+                  select: { departmentId: true },
+                },
+              },
+            },
             subject: true,
             description: true,
             dateFrom: true,
@@ -93,7 +110,42 @@ export default async function OfficerRequestsPage() {
           },
         })
       : [];
+          const dealingOfficers =
+    departmentIds.length > 0
+      ? await prisma.user.findMany({
+          where: {
+            role: "DEALING_OFFICER",
+            isActive: true,
+            memberships: {
+              some: {
+                isActive: true,
+                departmentId: { in: departmentIds },
+              },
+            },
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            memberships: {
+              where: {
+                isActive: true,
+                departmentId: { in: departmentIds },
+              },
+              select: {
+                departmentId: true,
+              },
+            },
+          },
+          orderBy: { name: "asc" },
+        })
+      : [];
 
+  const canManageAssignments = [
+    "PIO",
+    "DEPARTMENT_ADMIN",
+    "PLATFORM_ADMIN",
+  ].includes(user.role);
   const departmentNames = new Map(
     visibleDepartments.map((department) => [
       department.id,
@@ -101,7 +153,9 @@ export default async function OfficerRequestsPage() {
     ]),
   );
 
-  return (
+
+return (
+  <ResponseDraftBridgeProvider>
     <main className={styles.container}>
       <header className={styles.header}>
         <div>
@@ -226,25 +280,74 @@ export default async function OfficerRequestsPage() {
                   </div>
                 </div>
               </details>
+
               <OfficerRequestActions
                 requestId={request.id}
                 referenceNumber={request.referenceNumber}
                 initialStatus={request.status}
                 actorRole={user.role}
               />
+
+              {canManageAssignments && (
+                <RequestAssignmentControl
+                  requestId={request.id}
+                  referenceNumber={request.referenceNumber}
+                  assignedOfficerId={request.assignedOfficerId}
+                  assignedOfficer={
+                    request.assignedOfficer
+                      ? {
+                          id: request.assignedOfficer.id,
+                          name: request.assignedOfficer.name,
+                          email: request.assignedOfficer.email,
+                        }
+                      : null
+                  }
+                  assignedOfficerUnavailable={
+                    request.assignedOfficer !== null &&
+                    (request.assignedOfficer.role !== "DEALING_OFFICER" ||
+                      !request.assignedOfficer.isActive ||
+                      !request.assignedOfficer.memberships.some(
+                        (membership) =>
+                          membership.departmentId === request.departmentId,
+                      ))
+                  }
+                  officers={dealingOfficers
+                    .filter((officer) =>
+                      officer.memberships.some(
+                        (membership) =>
+                          membership.departmentId === request.departmentId,
+                      ),
+                    )
+                    .map(({ id, name, email }) => ({
+                      id,
+                      name,
+                      email,
+                    }))}
+                />
+              )}
             </article>
           ))}
         </section>
       )}
+
       <AiAssistant
         audience="officer"
         providerConfigured={isAssistantConfigured()}
-        requests={requests.map(({ id, referenceNumber, subject }) => ({
-          id,
-          referenceNumber,
-          subject,
-        }))}
+        canTransferDraft={[
+          "PIO",
+          "DEALING_OFFICER",
+          "DEPARTMENT_ADMIN",
+          "PLATFORM_ADMIN",
+        ].includes(user.role)}
+        requests={requests.map(
+          ({ id, referenceNumber, subject, status }) => ({
+            id,
+            referenceNumber,
+            subject,
+            status,
+          }),
+        )}
       />
     </main>
-  );
-}
+  </ResponseDraftBridgeProvider>
+)};

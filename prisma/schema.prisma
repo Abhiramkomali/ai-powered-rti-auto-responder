@@ -54,10 +54,11 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  accounts    Account[]
-  sessions    Session[]
-  requests    RtiRequest[]
-  memberships DepartmentMembership[]
+  accounts        Account[]
+  sessions        Session[]
+  requests        RtiRequest[]
+  memberships     DepartmentMembership[]
+  assignedRequests RtiRequest[]          @relation("AssignedRtiRequests")
 }
 
 model Account {
@@ -103,8 +104,12 @@ model RtiRequest {
   id              String @id @default(cuid())
   referenceNumber String @unique
 
-  userId   String?
-  user     User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  assignedOfficerId String?
+  assignedOfficer   User?   @relation("AssignedRtiRequests", fields: [assignedOfficerId], references: [id], onDelete: SetNull)
+
   fullName String
   email    String
   mobile   String
@@ -133,6 +138,7 @@ model RtiRequest {
   @@index([status])
   @@index([createdAt])
   @@index([userId])
+  @@index([assignedOfficerId])
 }
 
 model RequestStatusHistory {

@@ -76,7 +76,12 @@ export async function PATCH(
 
   const existing = await prisma.rtiRequest.findUnique({
     where: { id },
-    select: { id: true, departmentId: true, status: true },
+    select: {
+      id: true,
+      departmentId: true,
+      status: true,
+      assignedOfficerId: true,
+    },
   });
 
   if (!existing) {
@@ -86,7 +91,9 @@ export async function PATCH(
     );
   }
 
-  const membershipDepartmentIds = new Set(actor.memberships.map((membership) => membership.departmentId));
+  const membershipDepartmentIds = new Set(
+    actor.memberships.map((membership) => membership.departmentId),
+  );
   if (actor.role !== "PLATFORM_ADMIN" && !membershipDepartmentIds.has(existing.departmentId)) {
     return NextResponse.json(
       { ok: false, error: { code: "FORBIDDEN", message: "This request belongs to another department." }, requestId },
@@ -94,34 +101,122 @@ export async function PATCH(
     );
   }
 
-  const toStatus = parsed.data.status as RequestStatus;
-  if (!isValidRequestStatusTransition(existing.status, toStatus)) {
+  if (
+    actor.role === "DEALING_OFFICER" &&
+    existing.assignedOfficerId !== session.user.id
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "You can only update requests assigned to you.",
+        },
+        requestId,
+      },
+      { status: 403 },
+    );
+  }
+
+  const toStatus: RequestStatus = parsed.data.status;
+  const dealingOfficerTransitions: Partial<
+    Record<RequestStatus, readonly RequestStatus[]>
+  > = {
+    ASSIGNED: ["UNDER_REVIEW"],
+    UNDER_REVIEW: ["DRAFTING_RESPONSE"],
+    DRAFTING_RESPONSE: ["AWAITING_APPROVAL"],
+    AWAITING_APPROVAL: ["DRAFTING_RESPONSE"],
+  };
+  const dealingOfficerCanTransition =
+    actor.role === "DEALING_OFFICER" &&
+    (dealingOfficerTransitions[existing.status] ?? []).includes(toStatus);
+  const departmentAdminCanTransition =
+    actor.role === "DEPARTMENT_ADMIN" &&
+    ((existing.status === "SUBMITTED" && toStatus === "ROUTING") ||
+      (existing.status === "ROUTING" &&
+        toStatus === "ASSIGNED" &&
+        existing.assignedOfficerId !== null));
+  const roleCanTransition =
+    actor.role === "PLATFORM_ADMIN" ||
+    actor.role === "PIO" ||
+    dealingOfficerCanTransition ||
+    departmentAdminCanTransition;
+
+  if (!roleCanTransition) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: "FORBIDDEN",
+          message:
+            "Your role is not authorized to make this request status change.",
+        },
+        requestId,
+      },
+      { status: 403 },
+    );
+  }
+
+  if (toStatus === "APPROVED" || toStatus === "RESPONSE_ISSUED") {
+    if (actor.role !== "PIO") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            code: "FORBIDDEN",
+            message:
+              "Only an authorized PIO can approve or issue a response.",
+          },
+          requestId,
+        },
+        { status: 403 },
+      );
+    }
+
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: "CONFLICT",
+          message:
+            "Use the dedicated approval or issuance action to complete this response workflow.",
+        },
+        requestId,
+      },
+      { status: 409 },
+    );
+  }
+
+  if (!isValidRequestStatusTransition(existing.status, toStatus, {
+    feeResolved: false,
+    thirdPartyConsultationComplete: false,
+    transferAccepted: false,
+    humanApprovalRecorded: false,
+    approvedResponseExists: false,
+  })) {
     return NextResponse.json(
       { ok: false, error: { code: "CONFLICT", message: `Status cannot change from ${existing.status} to ${toStatus}.` }, requestId },
       { status: 409 },
     );
   }
 
-  if (toStatus === "APPROVED" && actor.role !== "PIO") {
-    return NextResponse.json(
-      { ok: false, error: { code: "FORBIDDEN", message: "Only an authorized PIO can approve a response." }, requestId },
-      { status: 403 },
-    );
-  }
-  if (toStatus === "RESPONSE_ISSUED" && actor.role !== "PIO") {
-    return NextResponse.json(
-      { ok: false, error: { code: "FORBIDDEN", message: "Only an authorized PIO can issue a response." }, requestId },
-      { status: 403 },
-    );
-  }
-
   try {
     const updated = await prisma.$transaction(async (tx) => {
-      const saved = await tx.rtiRequest.update({
-        where: { id },
+      const saved = await tx.rtiRequest.updateMany({
+        where: {
+          id,
+          status: existing.status,
+          ...(actor.role === "DEALING_OFFICER"
+            ? { assignedOfficerId: session.user.id }
+            : {}),
+        },
         data: { status: toStatus },
-        select: { id: true, status: true, submittedAt: true },
       });
+
+      if (saved.count !== 1) {
+        return null;
+      }
+
       await tx.requestStatusHistory.create({
         data: {
           requestId: id,
@@ -131,8 +226,27 @@ export async function PATCH(
           changedBy: session.user.id,
         },
       });
-      return saved;
+
+      return tx.rtiRequest.findUnique({
+        where: { id },
+        select: { id: true, status: true, submittedAt: true },
+      });
     });
+
+    if (!updated) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: {
+            code: "CONFLICT",
+            message:
+              "The request status or assignment changed. Refresh and try again.",
+          },
+          requestId,
+        },
+        { status: 409 },
+      );
+    }
 
     return NextResponse.json(
       { ok: true, data: updated, requestId },

@@ -1,4 +1,3 @@
-
 import { getServerSession } from "next-auth";
 import { z } from "zod";
 
@@ -22,7 +21,6 @@ async function getPlatformAdmin() {
   if (!session?.user?.id) {
     return { error: "Unauthorized", status: 401 } as const;
   }
-
   const admin = await prisma.user.findUnique({
     where: { id: session.user.id },
     select: { role: true, isActive: true },

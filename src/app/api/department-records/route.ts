@@ -117,8 +117,8 @@ export async function POST(request: Request) {
       },
     });
     return NextResponse.json({ ok: true, data: record, requestId }, { status: 201 });
-  } catch (error) {
-    console.error("Department record create failed.");
+    } catch (error) {
+    console.error("Department record create failed:", error);
     return NextResponse.json({ ok: false, error: { code: "INTERNAL_ERROR", message: "Unable to save the departmental record." }, requestId }, { status: 500 });
   }
 }

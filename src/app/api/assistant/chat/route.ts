@@ -1,9 +1,13 @@
+
 import { getServerSession } from "next-auth";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { authOptions } from "@/lib/auth";
-import { AssistantProviderError, generateAssistantReply } from "@/lib/ai/assistant";
+import {
+  AssistantProviderError,
+  generateAssistantReply,
+} from "@/lib/ai/assistant";
 import { prisma } from "@/lib/prisma";
 
 const officerRoles = new Set([
@@ -15,20 +19,44 @@ const officerRoles = new Set([
   "PLATFORM_ADMIN",
 ]);
 
+
 const inputSchema = z.object({
-  messages: z.array(
-    z.object({
-      role: z.enum(["user", "assistant"]),
-      content: z.string().trim().min(1).max(4000),
-    }),
-  ).min(1).max(12),
+  messages: z
+    .array(
+      z.discriminatedUnion("role", [
+        z.object({
+          role: z.literal("user"),
+          content: z.string().trim().min(1).max(4000),
+        }),
+        z.object({
+          role: z.literal("assistant"),
+          content: z.string().trim().min(1).max(12000),
+        }),
+      ]),
+    )
+    .min(1)
+    .max(12),
   requestId: z.string().min(1).optional(),
 });
 
+
+function redactContactDetails(value: string) {
+  return value
+    .replace(
+      /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,
+      "[redacted email]",
+    )
+    .replace(/\b(?:\+?91[\s-]?)?[6-9]\d{9}\b/g, "[redacted phone]");
+}
+
 export async function POST(request: Request) {
   const session = await getServerSession(authOptions);
+
   if (!session?.user?.id) {
-    return NextResponse.json({ error: "Authentication is required." }, { status: 401 });
+    return NextResponse.json(
+      { error: "Authentication is required." },
+      { status: 401 },
+    );
   }
 
   const user = await prisma.user.findUnique({
@@ -42,32 +70,51 @@ export async function POST(request: Request) {
       },
     },
   });
-  if (!user?.isActive || (user.role !== "CITIZEN" && !officerRoles.has(user.role))) {
-    return NextResponse.json({ error: "Assistant access is not available for this account." }, { status: 403 });
+
+  if (
+    !user?.isActive ||
+    (user.role !== "CITIZEN" && !officerRoles.has(user.role))
+  ) {
+    return NextResponse.json(
+      { error: "Assistant access is not available for this account." },
+      { status: 403 },
+    );
   }
 
   let body: unknown;
+
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid JSON request body." },
+      { status: 400 },
+    );
   }
 
   const parsed = inputSchema.safeParse(body);
+
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Invalid chat message.", details: parsed.error.flatten() },
+      {
+        error: "Invalid chat message.",
+        details: parsed.error.flatten(),
+      },
       { status: 422 },
     );
   }
 
   let context:
     | {
+        referenceNumber: string;
         subject: string;
         description: string;
         department: string;
         status: string;
-        records?: {
+        dateFrom: string | null;
+        dateTo: string | null;
+        responseFormat: string;
+        records: {
           referenceNumber: string;
           title: string;
           description: string;
@@ -81,42 +128,59 @@ export async function POST(request: Request) {
     | undefined;
 
   if (parsed.data.requestId) {
-    let authorizedRequest:
-      | { subject: string; description: string; departmentId: string; status: string }
-      | null;
+    const requestWhere = {
+      id: parsed.data.requestId,
+      ...(user.role === "CITIZEN"
+        ? { userId: session.user.id }
+        : user.role === "PLATFORM_ADMIN"
+          ? {}
+          : {
+              departmentId: {
+                in: user.memberships.map(
+                  (membership) => membership.departmentId,
+                ),
+              },
+            }),
+      ...(user.role === "DEALING_OFFICER"
+        ? { assignedOfficerId: session.user.id }
+        : {}),
+    };
 
-    if (user.role === "CITIZEN") {
-      authorizedRequest = await prisma.rtiRequest.findFirst({
-        where: { id: parsed.data.requestId, userId: session.user.id },
-        select: { subject: true, description: true, status: true, departmentId: true },
-      });
-      if (!authorizedRequest) {
-        return NextResponse.json({ error: "The selected application was not found in your account." }, { status: 404 });
-      }
-    } else {
-      const allowedDepartmentIds = user.memberships.map((membership) => membership.departmentId);
-      authorizedRequest = await prisma.rtiRequest.findFirst({
-        where: {
-          id: parsed.data.requestId,
-          ...(user.role === "PLATFORM_ADMIN" ? {} : { departmentId: { in: allowedDepartmentIds } }),
+    const authorizedRequest = await prisma.rtiRequest.findFirst({
+      where: requestWhere,
+      select: {
+        referenceNumber: true,
+        subject: true,
+        description: true,
+        status: true,
+        departmentId: true,
+        dateFrom: true,
+        dateTo: true,
+        responseFormat: true,
+      },
+    });
+
+    if (!authorizedRequest) {
+      return NextResponse.json(
+        {
+          error:
+            user.role === "CITIZEN"
+              ? "The selected application was not found in your account."
+              : "The selected application was not found in your authorized requests.",
         },
-        select: { subject: true, description: true, status: true, departmentId: true },
-      });
-      if (!authorizedRequest) {
-        return NextResponse.json({ error: "The selected application was not found in your authorized departments." }, { status: 404 });
-      }
+        { status: 404 },
+      );
     }
 
     const department = await prisma.department.findUnique({
       where: { id: authorizedRequest.departmentId },
       select: { name: true },
     });
-    const redactContactDetails = (value: string) =>
-      value
-        .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted email]")
-        .replace(/\b(?:\+?91[\s-]?)?[6-9]\d{9}\b/g, "[redacted phone]");
+
     const departmentRecords = await prisma.departmentRecord.findMany({
-      where: { departmentId: authorizedRequest.departmentId },
+      where: {
+        departmentId: authorizedRequest.departmentId,
+      },
       orderBy: { updatedAt: "desc" },
       take: 25,
       select: {
@@ -131,27 +195,49 @@ export async function POST(request: Request) {
       },
     });
 
-    const requestTerms = `${authorizedRequest.subject} ${authorizedRequest.description}`
+    const requestTerms = [
+      authorizedRequest.subject,
+      authorizedRequest.description,
+    ]
+      .join(" ")
       .toLowerCase()
       .split(/[^a-z0-9]+/)
       .filter((term) => term.length >= 4);
+
     const matchedRecords = departmentRecords
       .filter((record) => {
-        if (requestTerms.length === 0) return true;
-        const searchable = `${record.title} ${record.description} ${record.category} ${record.documentType}`.toLowerCase();
+        if (requestTerms.length === 0) {
+          return true;
+        }
+
+        const searchable = [
+          record.title,
+          record.description,
+          record.category,
+          record.documentType,
+        ]
+          .join(" ")
+          .toLowerCase();
+
         return requestTerms.some((term) => searchable.includes(term));
       })
       .slice(0, 12);
 
     context = {
+      referenceNumber: authorizedRequest.referenceNumber,
       subject: redactContactDetails(authorizedRequest.subject),
       description: redactContactDetails(authorizedRequest.description),
       department: department?.name ?? authorizedRequest.departmentId,
       status: authorizedRequest.status,
+      dateFrom: authorizedRequest.dateFrom?.toISOString() ?? null,
+      dateTo: authorizedRequest.dateTo?.toISOString() ?? null,
+      responseFormat: authorizedRequest.responseFormat,
       records: matchedRecords.map((record) => ({
         ...record,
-        relevantDateFrom: record.relevantDateFrom?.toISOString() ?? null,
-        relevantDateTo: record.relevantDateTo?.toISOString() ?? null,
+        relevantDateFrom:
+          record.relevantDateFrom?.toISOString() ?? null,
+        relevantDateTo:
+          record.relevantDateTo?.toISOString() ?? null,
       })),
     };
   }
@@ -162,12 +248,21 @@ export async function POST(request: Request) {
       context,
       audience: user.role === "CITIZEN" ? "citizen" : "officer",
     });
+
     return NextResponse.json(result);
   } catch (error) {
     if (error instanceof AssistantProviderError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status },
+      );
     }
+
     console.error("Soochna assistant request failed.");
-    return NextResponse.json({ error: "The assistant could not answer right now. Please retry." }, { status: 500 });
+
+    return NextResponse.json(
+      { error: "The assistant could not answer right now. Please retry." },
+      { status: 500 },
+    );
   }
 }
