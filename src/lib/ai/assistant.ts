@@ -255,12 +255,7 @@ async function callGemini(
   }
 
   if (!response.ok) {
-    const details = await response.text();
-
-    console.error("Gemini API error:", {
-      status: response.status,
-      details,
-    });
+    console.error("Gemini API request failed:", response.status);
 
     throw new AssistantProviderError(
       `Gemini request failed with status ${response.status}.`,
@@ -345,12 +340,7 @@ async function callGroq(
   }
 
   if (!response.ok) {
-    const details = await response.text();
-
-    console.error("Groq API error:", {
-      status: response.status,
-      details,
-    });
+    console.error("Groq API request failed:", response.status);
 
     throw new AssistantProviderError(
       `The backup AI provider failed with status ${response.status}.`,
@@ -487,9 +477,10 @@ export async function generateAssistantReply(input: {
     );
   }
 
-  // Keep common questions usable if both providers fail.
-  return {
-    reply: validateReply(demoReply(latestMessage)),
-    mode: "demo" as const,
-  };
+  throw new AssistantProviderError(
+    requiresApplicationDraft
+      ? "The AI providers could not generate a valid application-specific draft. Please retry later."
+      : "The configured AI providers are unavailable right now. Please retry later.",
+    503,
+  );
 }

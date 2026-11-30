@@ -63,7 +63,12 @@ export default async function OfficerDashboardPage() {
       : user.memberships.map((membership) => ({ name: membership.department.name }));
 
 const assistantRequests = await prisma.rtiRequest.findMany({
-  where: departmentFilter,
+  where: {
+    ...departmentFilter,
+    ...(user.role === "DEALING_OFFICER"
+      ? { assignedOfficerId: session.user.id }
+      : {}),
+  },
   orderBy: { submittedAt: "desc" },
   take: 100,
   select: {
@@ -112,6 +117,7 @@ const assistantRequests = await prisma.rtiRequest.findMany({
         </Link>
        <AiAssistant
   audience="officer"
+  defaultOpen
   providerConfigured={isAssistantConfigured()}
   requests={assistantRequests}
 />

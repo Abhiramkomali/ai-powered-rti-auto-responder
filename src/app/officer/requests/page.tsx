@@ -332,6 +332,7 @@ return (
 
       <AiAssistant
         audience="officer"
+        defaultOpen
         providerConfigured={isAssistantConfigured()}
         canTransferDraft={[
           "PIO",
