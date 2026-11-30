@@ -117,7 +117,6 @@ const assistantRequests = await prisma.rtiRequest.findMany({
         </Link>
        <AiAssistant
   audience="officer"
-  defaultOpen
   providerConfigured={isAssistantConfigured()}
   requests={assistantRequests}
 />

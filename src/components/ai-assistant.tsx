@@ -52,17 +52,15 @@ export function AiAssistant({
   requests = [],
   providerConfigured,
   canTransferDraft = false,
-  defaultOpen = false,
 }: {
   audience: "citizen" | "officer";
   requests?: RequestOption[];
   providerConfigured: boolean;
   canTransferDraft?: boolean;
-  defaultOpen?: boolean;
 }) {
   const responseDraftBridge = useResponseDraftBridge();
 
-  const [isOpen, setIsOpen] = useState(defaultOpen);
+  const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [requestId, setRequestId] = useState("");
