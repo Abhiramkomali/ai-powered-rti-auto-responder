@@ -41,7 +41,7 @@ export default async function OfficerRecordsPage() {
     <main style={{ minHeight: "100vh", background: "#f5f7f9", padding: "2.5rem 5vw" }}>
       <section style={{ maxWidth: 900, margin: "0 auto" }}>
         <span className="eyebrow">Soochna · Officer portal</span>
-        <h1 style={{ color: "var(--navy)", marginBottom: "0.5rem" }}>Departmental records</h1>
+        <h1 style={{ color: "var(--navy)", margin: "0.5rem 0", fontSize: "clamp(1.7rem, 3.5vw, 2.2rem)", fontWeight: 700, letterSpacing: "-0.03em" }}>Departmental records</h1>
         <p style={{ color: "var(--muted)", marginBottom: "2rem" }}>View and manage records in your authorized departments. Fictional demo records are clearly marked.</p>
         <DepartmentRecordManager departments={departments} initialRecords={records} canManage={canManage} />
       </section>

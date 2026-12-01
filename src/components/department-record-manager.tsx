@@ -12,6 +12,27 @@ type RecordItem = {
   isDemo: boolean;
 };
 
+const fieldLabelStyle = {
+  display: "grid",
+  gap: "0.4rem",
+  color: "var(--ink)",
+  fontSize: "0.86rem",
+  fontWeight: 600,
+} as const;
+
+const fieldControlStyle = {
+  width: "100%",
+  minHeight: 42,
+  padding: "0.6rem 0.75rem",
+  border: "1px solid #cbd5e1",
+  borderRadius: 8,
+  background: "#fff",
+  color: "var(--ink)",
+  fontSize: "0.9rem",
+  fontWeight: 400,
+  boxSizing: "border-box" as const,
+};
+
 export function DepartmentRecordManager({
   departments,
   initialRecords,
@@ -62,16 +83,42 @@ export function DepartmentRecordManager({
   return (
     <div style={{ display: "grid", gap: "2rem" }}>
       {canManage && (
-        <form onSubmit={handleSubmit} style={{ display: "grid", gap: "0.8rem", background: "#fff", border: "1px solid var(--line)", borderRadius: 10, padding: "1.2rem" }}>
-          <h2 style={{ color: "var(--navy)", margin: 0 }}>Add departmental record</h2>
-          <label>Department<select name="departmentId" required>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
-          <label>Title<input name="title" minLength={3} maxLength={200} required /></label>
-          <label>Description<textarea name="description" minLength={10} maxLength={5000} required /></label>
-          <label>Category<input name="category" minLength={2} maxLength={100} required /></label>
-          <label>Reference number<input name="referenceNumber" minLength={3} maxLength={100} required /></label>
-          <label>Document type<input name="documentType" minLength={2} maxLength={100} required /></label>
-          <label>Secure storage/reference<input name="storageReference" maxLength={500} placeholder="Opaque storage key or document reference" /></label>
-          <label><input type="checkbox" name="isDemo" defaultChecked /> Fictional demonstration record</label>
+        <form onSubmit={handleSubmit} style={{ display: "grid", gap: "1rem", background: "#fff", border: "1px solid var(--line)", borderRadius: 10, padding: "1.4rem" }}>
+          <h2 style={{ color: "var(--navy)", margin: 0, fontSize: "1.2rem", fontWeight: 700 }}>Add departmental record</h2>
+          <label style={fieldLabelStyle}>
+            Department
+            <select name="departmentId" required style={fieldControlStyle}>
+              {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+            </select>
+          </label>
+          <label style={fieldLabelStyle}>
+            Title
+            <input name="title" minLength={3} maxLength={200} required style={fieldControlStyle} />
+          </label>
+          <label style={fieldLabelStyle}>
+            Description
+            <textarea name="description" minLength={10} maxLength={5000} required rows={4} style={{ ...fieldControlStyle, minHeight: 96, resize: "vertical" }} />
+          </label>
+          <label style={fieldLabelStyle}>
+            Category
+            <input name="category" minLength={2} maxLength={100} required style={fieldControlStyle} />
+          </label>
+          <label style={fieldLabelStyle}>
+            Reference number
+            <input name="referenceNumber" minLength={3} maxLength={100} required style={fieldControlStyle} />
+          </label>
+          <label style={fieldLabelStyle}>
+            Document type
+            <input name="documentType" minLength={2} maxLength={100} required style={fieldControlStyle} />
+          </label>
+          <label style={fieldLabelStyle}>
+            Secure storage/reference
+            <input name="storageReference" maxLength={500} placeholder="Opaque storage key or document reference" style={fieldControlStyle} />
+          </label>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "0.55rem", color: "var(--ink)", fontSize: "0.88rem", fontWeight: 500, cursor: "pointer" }}>
+            <input type="checkbox" name="isDemo" defaultChecked style={{ width: 16, height: 16, accentColor: "var(--navy)" }} />
+            Fictional demonstration record
+          </label>
           {error && <p role="alert" style={{ color: "#a52a2a", margin: 0 }}>{error}</p>}
           {message && <p role="status" style={{ color: "#2f6b4f", margin: 0 }}>{message}</p>}
           <button className="button button--navy" type="submit" disabled={isSaving} style={{ justifySelf: "start" }}>{isSaving ? "Saving..." : "Save record"}</button>
