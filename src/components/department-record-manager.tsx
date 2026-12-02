@@ -87,9 +87,11 @@ export function DepartmentRecordManager({
           <h2 style={{ color: "var(--navy)", margin: 0, fontSize: "1.2rem", fontWeight: 700 }}>Add departmental record</h2>
           <label style={fieldLabelStyle}>
             Department
-            <select name="departmentId" required style={fieldControlStyle}>
+            <select name="departmentId" required disabled={departments.length === 0} style={fieldControlStyle}>
+              {departments.length === 0 && <option value="">No departments available</option>}
               {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
             </select>
+            {departments.length === 0 && <span role="status" style={{ color: "#8a4b00", fontSize: "0.82rem", fontWeight: 400 }}>No departments are configured for this account. Ask a platform administrator to initialize departments or assign your account to one.</span>}
           </label>
           <label style={fieldLabelStyle}>
             Title

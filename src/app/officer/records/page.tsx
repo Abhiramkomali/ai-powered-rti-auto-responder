@@ -4,6 +4,7 @@ import { connection } from "next/server";
 
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { departments as defaultDepartments } from "@/lib/domain/departments";
 import { DepartmentRecordManager } from "@/components/department-record-manager";
 
 export const instant = false;
@@ -23,9 +24,20 @@ export default async function OfficerRecordsPage() {
   });
   if (!actor?.isActive) redirect("/login");
 
-  const departments = actor.role === "PLATFORM_ADMIN"
+  let departments = actor.role === "PLATFORM_ADMIN"
     ? await prisma.department.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })
     : actor.memberships.map((membership) => membership.department);
+
+  // The department selector is populated from the database. On a fresh or
+  // unseeded installation, initialize the standard departments for admins so
+  // they can manage records without first running a separate seed command.
+  if (actor.role === "PLATFORM_ADMIN" && departments.length === 0) {
+    await prisma.department.createMany({ data: [...defaultDepartments], skipDuplicates: true });
+    departments = await prisma.department.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    });
+  }
   const departmentIds = departments.map((department) => department.id);
   const records = departmentIds.length
     ? await prisma.departmentRecord.findMany({
